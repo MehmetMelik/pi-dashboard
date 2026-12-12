@@ -1,5 +1,6 @@
 """News fetching: RSS feeds + Hacker News JSON API."""
 
+import asyncio
 import re
 import time
 from datetime import datetime
@@ -110,11 +111,35 @@ async def _fetch_og_image(url: str, client: httpx.AsyncClient) -> str | None:
     return None
 
 
-def fetch_rss_feeds(feeds: list[tuple]) -> list[dict]:
+RSS_FEED_TIMEOUT = 30  # seconds per feed, whole download
+
+
+async def _fetch_feed(client: httpx.AsyncClient, url: str) -> bytes:
+    resp = await asyncio.wait_for(client.get(url), RSS_FEED_TIMEOUT)
+    resp.raise_for_status()
+    return resp.content
+
+
+async def fetch_rss_feeds(feeds: list[tuple]) -> list[dict]:
+    # Download with httpx and hand feedparser the bytes. feedparser.parse(url)
+    # downloads with no timeout and blocks the event loop: on 2026-12-12 a feed
+    # connection stalled mid-download during an internet outage and froze the
+    # whole dashboard (ops alerts included) until it was restarted.
+    async with httpx.AsyncClient(
+        timeout=15,
+        follow_redirects=True,
+        headers={"User-Agent": "Mozilla/5.0 (compatible; PiDashboard/1.0)"},
+    ) as client:
+        bodies = await asyncio.gather(
+            *(_fetch_feed(client, url) for _, url, _ in feeds), return_exceptions=True
+        )
     articles = []
-    for source, url, category in feeds:
+    for (source, url, category), body in zip(feeds, bodies):
+        if isinstance(body, BaseException):
+            print(f"[news] RSS error for {source}: {body!r}")
+            continue
         try:
-            feed = feedparser.parse(url)
+            feed = feedparser.parse(body)
             for entry in feed.entries[:10]:
                 title = entry.get("title", "").strip()
                 link = entry.get("link", "").strip()
@@ -176,8 +201,7 @@ async def fetch_hacker_news() -> list[dict]:
 
 
 async def fetch_all_news():
-    finance = fetch_rss_feeds(FINANCE_FEEDS)
-    tech = fetch_rss_feeds(TECH_FEEDS)
+    finance, tech = await asyncio.gather(fetch_rss_feeds(FINANCE_FEEDS), fetch_rss_feeds(TECH_FEEDS))
     hn = await fetch_hacker_news()
 
     # For finance articles without images, try og:image for top ones
