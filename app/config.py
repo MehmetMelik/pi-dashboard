@@ -90,7 +90,7 @@ FINANCE_FEEDS = [
 TECH_FEEDS = [
     ("Ars Technica", "https://feeds.arstechnica.com/arstechnica/index", "tech"),
     ("TechCrunch", "https://techcrunch.com/feed/", "tech"),
-    ("Nature", "https://www.nature.com/nature.rss", "tech"),
+    ("ScienceAlert", "https://www.sciencealert.com/feed", "tech"),
     ("MIT Tech Review", "https://www.technologyreview.com/feed/", "tech"),
 ]
 
